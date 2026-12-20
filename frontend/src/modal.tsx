@@ -19,7 +19,8 @@ import {
   Trash2,
 } from "lucide-react";
 import { useApp, Button, IconBtn, Loading, Empty, Meter, Warning, InfoLine, nav, Run } from "./common";
-import { useDetail, useStore, api } from "./live";
+import { useDetail, useStore, api, exportCsv } from "./live";
+import { demo, split } from "./config";
 import { Plot } from "./charts";
 import {
   tag,
@@ -542,14 +543,14 @@ const headings: Record<Pop["kind"], string> = {
   sort: "Sorting estimate",
   password: "Change password",
   search: "Search workspace",
-  activity: "Live activity",
+  activity: demo ? "Demo activity" : "Live activity",
   help: "Quick guide",
   alerts: "Collection alerts",
   account: "Your account",
   exports: "Export CSV",
 };
 function Content({ pop }: { pop: Pop }) {
-  const { s, user, show, close, logout, dark, toggle, canWrite } = useApp();
+  const { s, user, show, close, logout, dark, toggle, canWrite, notice } = useApp();
   const { kind, id } = pop;
   const b = s.bins.find((x) => x.id === id);
   switch (kind) {
@@ -629,14 +630,20 @@ function Content({ pop }: { pop: Pop }) {
     case "exports":
       return (
         <>
-          <p>Full simulated records from this computer.</p>
+          <p>Export simulated workspace records as CSV.</p>
           <div className="choices">
             {[
               ["bins", "Bin registry"],
               ["pickups", "Collection history"],
               ["routes", "Route comparisons"],
               ["readings", "Sensor readings"],
-            ].map(([k, label]) => (
+            ].map(([k, label]) => demo || split ? (
+              <button key={k} onClick={() => exportCsv(k).catch((e) => notice(err(e), true))}>
+                <FolderOpen />
+                <span>{label}</span>
+                <Download />
+              </button>
+            ) : (
               <a download href={"/api/export/" + k} key={k}>
                 <FolderOpen />
                 <span>{label}</span>
@@ -682,10 +689,10 @@ function Content({ pop }: { pop: Pop }) {
             {user.name} · {cap(user.role)}
           </h3>
           <div className="choices">
-            <button onClick={() => show("password")}>
+            {!demo && <button onClick={() => show("password")}>
               <LockKeyhole />
               Change password
-            </button>
+            </button>}
             <button
               onClick={() => {
                 toggle();
@@ -694,10 +701,10 @@ function Content({ pop }: { pop: Pop }) {
             >
               {dark ? <Sun /> : <Moon />}Use {dark ? "light" : "dark"} mode
             </button>
-            <button onClick={logout}>
+            {!demo && <button onClick={logout}>
               <LogOut />
               Sign out
-            </button>
+            </button>}
           </div>
         </>
       );

@@ -59,24 +59,33 @@ class Client:
     def post(self, path, data=None, status=200, extra=None):
         return self.request(path, "POST", data, status, extra)
 
-    def websocket(self, allowed=True, origin=None, path="/live"):
+    def websocket(self, allowed=True, origin=None, path="/live", host=None, protocols=""):
         sock = socket.create_connection(("127.0.0.1", self.port), timeout=5)
         key = base64.b64encode(os.urandom(16)).decode()
-        host = f"127.0.0.1:{self.port}"
+        host = host or f"127.0.0.1:{self.port}"
+        protocol_header = f"Sec-WebSocket-Protocol: {protocols}\r\n" if protocols else ""
         req = (
             f"GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: Upgrade\r\n"
             f"Upgrade: websocket\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n"
-            f"Cookie: {self.cookie}\r\nOrigin: {origin or 'http://' + host}\r\n\r\n"
+            f"Cookie: {self.cookie}\r\nOrigin: {origin or 'http://' + host}\r\n"
+            f"{protocol_header}\r\n"
         )
         sock.sendall(req.encode())
         stream = sock.makefile("rb")
         first = stream.readline()
-        while stream.readline() not in (b"", b"\r\n"):
-            pass
+        headers = {}
+        for line in iter(stream.readline, b"\r\n"):
+            if not line:
+                break
+            key, value = line.decode().split(":", 1)
+            headers[key.lower()] = value.strip()
         sock.close()
         if (b" 101 " in first) != allowed:
             stream.close()
             raise AssertionError(first)
+        if protocols and allowed and headers.get("sec-websocket-protocol") != "strata.v2":
+            stream.close()
+            raise AssertionError("Incorrect WebSocket subprotocol")
         return stream
 
 
@@ -394,6 +403,55 @@ class Integration(unittest.TestCase):
         self.assertCountEqual(outcomes, ["created", "conflict"])
         self.assertEqual(len(c.request("trips")), 1)
         self.assertEqual(sum(bool(b["trip_id"]) for b in c.request("bins")), 7)
+
+    def test_split_deployment(self):
+        self.stop()
+        host = "api.example.test"
+        frontend = "https://dispatch.example.test"
+        env = dict(os.environ, PORT=str(self.port), STRATA_DB_PATH=str(self.path),
+                   STRATA_PUBLIC_URL=f"https://{host}", STRATA_ALLOWED_ORIGINS=frontend)
+        self.proc = subprocess.Popen([EXE], cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True)
+        self.assertIn(f"https://{host}/", self.proc.stdout.readline())
+        client = Client(self.port)
+
+        def raw(method, path, headers=None):
+            connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+            try:
+                connection.request(method, path, headers=headers or {})
+                response = connection.getresponse()
+                return response.status, {k.lower(): v for k, v in response.getheaders()}, response.read()
+            finally:
+                connection.close()
+
+        self.assertEqual(json.loads(raw("GET", "/health")[2]), {"status": "ok"})
+        self.assertEqual(raw("GET", "/collections/fleet", {"Host": host})[0], 200)
+        origin = {"Host": host, "Origin": frontend}
+        status, headers, _ = raw("OPTIONS", "/api/login", {
+            **origin, "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type,x-strata,x-strata-session",
+        })
+        self.assertEqual(status, 204)
+        self.assertEqual(headers["access-control-allow-origin"], frontend)
+        self.assertIn("Authorization", headers["access-control-allow-headers"])
+        self.assertNotIn("access-control-allow-credentials", headers)
+        status, headers, _ = raw("OPTIONS", "/api/login", {**origin, "Origin": frontend + ".invalid"})
+        self.assertEqual(status, 403)
+        self.assertNotIn("access-control-allow-origin", headers)
+        same_origin = {"Host": host, "Origin": f"https://{host}"}
+        client.post("login", self.credentials, extra=same_origin)
+        self.assertEqual(raw("GET", "/api/snapshot", {**origin, "Cookie": client.cookie})[0], 401)
+        bearer = client.post("login", self.credentials, extra={**origin, "X-Strata-Session": "bearer"})["token"]
+        auth = {**origin, "Authorization": f"Bearer {bearer}"}
+        self.assertEqual(len(client.request("snapshot", extra=auth)["bins"]), 18)
+        protocol = f"strata.v2, session.{bearer}"
+        client.websocket(False, host=host, origin=frontend).close()
+        client.websocket(False, host=host, origin=frontend + ".invalid", protocols=protocol).close()
+        with client.websocket(host=host, origin=frontend, path="/live?stream=2", protocols=protocol) as stream:
+            self.assertEqual(event(stream), "snapshot")
+            client.post("bins/1/fill", {"amount": 10}, extra=auth)
+            self.assertEqual(event(stream), "patch")
+        client.post("logout", extra=auth)
+        client.websocket(False, host=host, origin=frontend, protocols=protocol).close()
 
     def test_rate_limit(self):
         guest = Client(self.port)

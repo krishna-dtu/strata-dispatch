@@ -2,11 +2,13 @@
 #include "middleware/auth.hpp"
 #include "services/analytics.hpp"
 #include "services/operations.hpp"
+#include <optional>
 namespace strata {
 struct Reply {
     Json data;
     int status = 200;
-    string cookie, download;
+    std::optional<string> session;
+    string download;
     bool changed = false;
     Reply(Json data, int status = 200) : data(std::move(data)), status(status) {}
 };

@@ -1,0 +1,13 @@
+*
+!CMakeLists.txt
+!frontend/
+!frontend/**
+frontend/node_modules/
+!src/
+!src/**
+!third_party/
+!third_party/sources.tar.gz
+!third_party/licenses/
+!third_party/licenses/**
+!web/
+!web/**

@@ -1,7 +1,9 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { activity, type Activity } from "./activity";
 import type { Position, Snapshot } from "./model";
-export type Health = "Connecting" | "Live" | "Reconnecting" | "Delayed";
+import { apiUrl, demo, saveSession, sessionToken, split, websocketUrl } from "./config";
+import { demoCsv, demoPositions, demoRequest, demoSnapshot, observeDemo, type Method } from "./demo";
+export type Health = "Connecting" | "Live" | "Reconnecting" | "Delayed" | "Demo" | "Demo storage error";
 type Frame = {
   event: "snapshot" | "patch" | "motion" | "pulse";
   revision: number;
@@ -9,25 +11,62 @@ type Frame = {
   data?: Partial<Snapshot>;
   positions: Position[];
 };
-type Method = "GET" | "POST" | "PUT" | "DELETE";
 export async function api<T = unknown>(
   path: string,
   method: Method = "GET",
   body: unknown = {},
   signal?: AbortSignal,
 ): Promise<T> {
-  const r = await fetch("/api/" + path, {
-    method,
-    headers: { "Content-Type": "application/json", "X-Strata": "1" },
-    body: method === "GET" ? undefined : JSON.stringify(body),
-    signal,
-  });
-  const result = await r.json();
+  if (demo) return await demoRequest(path, method, body, signal) as T;
+  const r = await request(path, method, body, signal);
+  const result = await r.json().catch(() => null);
   if (!r.ok) {
-    if (r.status === 401 && path !== "login") window.dispatchEvent(new Event("strata-expired"));
-    throw new Error(result.error || "Request failed");
+    if (r.status === 401 && path !== "login") expire();
+    throw new Error(result?.error || "Server request failed (" + r.status + ")");
   }
+  if (!result) throw new Error("The server returned an invalid response");
+  if (path === "login" || path === "setup") {
+    const { token, ...user } = result;
+    saveSession(token);
+    return user as T;
+  }
+  if (path === "logout" || path === "password" || (path === "session" && !result.user)) saveSession();
   return result;
+}
+function request(path: string, method: Method = "GET", body: unknown = {}, signal?: AbortSignal) {
+  const headers = new Headers();
+  const token = sessionToken();
+  if (token) headers.set("Authorization", "Bearer " + token);
+  if (method !== "GET") {
+    headers.set("Content-Type", "application/json");
+    headers.set("X-Strata", "1");
+    if (split) headers.set("X-Strata-Session", "bearer");
+  }
+  return fetch(apiUrl(path), {
+    method, credentials: split ? "omit" : "same-origin", headers, signal,
+    body: method === "GET" ? undefined : JSON.stringify(body),
+  });
+}
+function expire() {
+  saveSession();
+  window.dispatchEvent(new Event("strata-expired"));
+}
+
+export async function exportCsv(kind: string) {
+  let file: Blob;
+  if (demo) file = new Blob([demoCsv(kind)], { type: "text/csv;charset=utf-8" });
+  else {
+    const r = await request("export/" + kind);
+    if (r.status === 401) expire();
+    if (!r.ok) throw new Error("CSV export failed (" + r.status + ")");
+    file = await r.blob();
+  }
+  const url = URL.createObjectURL(file);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "strata-" + kind + ".csv";
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 // Keep high-frequency vehicle frames separate. A motion event must never reset a form or rerender a chart.
 class Store<T> {
@@ -48,7 +87,7 @@ class Store<T> {
 }
 export class Feed {
   data = new Store<Snapshot | null>(null);
-  status = new Store<Health>("Connecting");
+  status = new Store<Health>(demo ? "Demo" : "Connecting");
   log = new Store<Activity[]>([]);
   points = new Store<Position[]>([]);
   private ws?: WebSocket;
@@ -60,7 +99,28 @@ export class Feed {
   private loading = false;
   private seq = -1;
   private abort = new AbortController();
+  private stopDemo?: () => void;
   start() {
+    if (demo) {
+      const motion = () => {
+        const points = demoPositions(), previous = this.points.get();
+        if (points.length !== previous.length || points.some((p, i) =>
+          p.trip_id !== previous[i].trip_id || p.seq !== previous[i].seq ||
+          p.remaining_m !== previous[i].remaining_m)) this.points.set(points);
+      };
+      const refresh = () => {
+        try {
+          const next = demoSnapshot();
+          this.accept(next);
+          motion();
+        } catch {
+          this.status.set("Demo storage error");
+        }
+      };
+      refresh();
+      this.stopDemo = observeDemo(refresh, motion, () => this.status.set("Demo storage error"));
+      return;
+    }
     this.connect();
     this.timer = window.setInterval(() => {
       const lag = Date.now() - this.last;
@@ -76,7 +136,7 @@ export class Feed {
   }
   private accept(next: Snapshot, resync = false) {
     const prev = this.data.get();
-    const entry = activity(prev, next, resync);
+    const entry = activity(prev, next, resync, demo);
     this.log.set([entry, ...this.log.get()].slice(0, 30));
     this.seq = next.lab.revision;
     // The road graph is immutable for the lifetime of the app. Keep the map viewport on reconnect.
@@ -96,6 +156,7 @@ export class Feed {
   };
   stop() {
     this.stopped = true;
+    this.stopDemo?.();
     clearTimeout(this.reconnect);
     clearInterval(this.timer);
     this.abort.abort();
@@ -107,9 +168,12 @@ export class Feed {
   private connect() {
     if (this.stopped || this.ws) return;
     clearTimeout(this.reconnect);
-    const socket = new WebSocket(
-      `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/live?stream=2`,
-    );
+    const token = sessionToken();
+    if (split && !token) {
+      expire();
+      return;
+    }
+    const socket = new WebSocket(websocketUrl, token ? ["strata.v2", "session." + token] : []);
     this.ws = socket;
     socket.onmessage = (evt) => {
       if (this.stopped || this.ws !== socket) return;
@@ -136,7 +200,7 @@ export class Feed {
       if (this.stopped || this.ws !== socket) return;
       this.ws = undefined;
       if (evt.code === 1008) {
-        window.dispatchEvent(new Event("strata-expired"));
+        expire();
         return;
       }
       this.status.set("Reconnecting");
@@ -172,7 +236,7 @@ export class Feed {
   async write<T = unknown>(path: string, body: unknown = {}, method: Method = "POST"): Promise<T> {
     const before = this.seq;
     const value = await api<T>(path, method, body);
-    if (this.stopped) return value;
+    if (this.stopped || demo) return value;
     if (before === this.seq && this.status.get() === "Live") {
       await new Promise<void>((done) => {
         const finish = () => {

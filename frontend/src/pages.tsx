@@ -51,6 +51,7 @@ import {
   type Report,
 } from "./model";
 import { useDetail, useStore } from "./live";
+import { demo } from "./config";
 import { Plot, series } from "./charts";
 function Table({ labels, children }: { labels: string[]; children: ReactNode }) {
   return (
@@ -697,16 +698,16 @@ export function Insights() {
 type Audit = { id: number; actor: string; action: string; hour: number; at_utc: string };
 export function Team() {
   const { s, admin, user, show, canWrite } = useApp();
-  const users = useDetail<User[]>(admin ? "users" : "", s.lab.revision),
+  const users = useDetail<User[]>(admin && !demo ? "users" : "", s.lab.revision),
     audit = useDetail<Audit[]>(admin ? "audit" : "", s.lab.revision);
   return (
     <>
-      <Title title="Administration" hint="Local accounts, permissions and change history.">
-        <Button onClick={() => show("password")}>
+      <Title title="Administration" hint={demo ? "Browser-local change history. Accounts are available in full-stack mode." : "Workspace accounts, permissions and change history."}>
+        {!demo && <Button onClick={() => show("password")}>
           <KeyRound />
           Change password
-        </Button>
-        {admin && (
+        </Button>}
+        {admin && !demo && (
           <Button className="primary" onClick={() => show("member")}>
             <UserPlus />
             Add user
@@ -722,7 +723,7 @@ export function Team() {
       ) : (
         <>
           <Warning msg={users.error || audit.error} />
-          <section className="sheet">
+          {!demo && <section className="sheet">
             <div className="sheetTitle">
               <h2>Workspace members</h2>
             </div>
@@ -746,7 +747,7 @@ export function Team() {
                 </tr>
               ))}
             </Table>
-          </section>
+          </section>}
           <section className="sheet">
             <div className="sheetTitle">
               <h2>Activity log</h2>

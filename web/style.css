@@ -711,6 +711,13 @@ kbd {
   gap: 10px;
   font-size: 12px;
 }
+.demoBar {
+  color: var(--accent);
+  background: var(--mint);
+}
+.demoBar svg {
+  flex: none;
+}
 .mobileNav,
 .hamburger,
 .backdrop {

@@ -25,6 +25,7 @@ import {
   LockKeyhole,
 } from "lucide-react";
 import { Feed, api, useStore } from "./live";
+import { demo, split } from "./config";
 import { err, stamp, queue, type User, type Pop } from "./model";
 import { Brand, Button, Context, IconBtn, Loading, nav, useApp, Warning } from "./common";
 import { Operations } from "./operations";
@@ -58,14 +59,14 @@ function Login({ setup, onUser }: { setup: boolean; onUser: (u: User) => void })
           <h1>{setup ? "Set up your campus" : "Welcome back"}</h1>
           <p>
             {setup
-              ? "Create the first administrator account on this computer."
+              ? "Create the first administrator account for this workspace."
               : "Sign in to manage waste collection at North Campus."}
           </p>
           {setup && !code && (
             <label>
               Setup code
-              <input name="code" required placeholder="Copy from the server window" />
-              <small>Use the characters after #setup= in PowerShell.</small>
+              <input name="code" required placeholder="Copy from the server log" />
+              <small>Use the characters after #setup= in the server log.</small>
             </label>
           )}
           <label>
@@ -107,7 +108,7 @@ function Login({ setup, onUser }: { setup: boolean; onUser: (u: User) => void })
         </form>
         <footer>
           <LockKeyhole size={14} />
-          Local workspace<span>·</span>Data stays on this computer
+          {split || location.protocol === "https:" ? "Server workspace" : "Local workspace"}
         </footer>
       </main>
       <div className="cover">
@@ -224,7 +225,7 @@ function Navigation({ dismiss }: { dismiss: () => void }) {
           <b>{user.name.slice(0, 2).toUpperCase()}</b>
           <span>
             <strong>{user.name}</strong>
-            <small>{user.role === "admin" ? "Administrator" : user.role}</small>
+            <small>{demo ? "Browser workspace" : user.role === "admin" ? "Administrator" : user.role}</small>
           </span>
           <ChevronsUpDown />
         </button>
@@ -290,11 +291,11 @@ function Frame({ pop, setPop }: { pop: Pop | null; setPop: (p: Pop | null) => vo
               <kbd>Ctrl K</kbd>
             </button>
             <button
-              className={"connection " + (status === "Live" ? "" : "warn")}
+              className={"connection " + (status === "Live" || status === "Demo" ? "" : "warn")}
               onClick={() => show("activity")}
-              title="Live activity"
+              title={demo ? "Demo activity" : "Live activity"}
             >
-              {status === "Live" ? <i /> : <WifiOff />}
+              {demo ? <Activity /> : status === "Live" ? <i /> : <WifiOff />}
               {status}
             </button>
             <IconBtn label={dark ? "Switch to light mode" : "Switch to dark mode"} onClick={toggle}>
@@ -306,12 +307,19 @@ function Frame({ pop, setPop }: { pop: Pop | null; setPop: (p: Pop | null) => vo
             </IconBtn>
           </div>
         </header>
-        {status !== "Live" && (
+        {demo ? (
+          <div className="connectionBar demoBar">
+            <Activity />
+            {status === "Demo storage error"
+              ? "Demo mode · Browser storage is unavailable. Reload to retry."
+              : "Demo mode · Simulated sensors, vehicles and collections. Changes stay in this browser."}
+          </div>
+        ) : status !== "Live" && (
           <div className="connectionBar">
             <Activity />{" "}
             {status === "Delayed"
               ? "Using periodic snapshots while reconnecting."
-              : "Reconnecting to the local server. Showing the last confirmed data."}
+              : "Reconnecting to the server. Showing the last confirmed data."}
           </div>
         )}
         <main id="view" className={isMap ? "spatial" : "page"}>
@@ -354,11 +362,12 @@ function Frame({ pop, setPop }: { pop: Pop | null; setPop: (p: Pop | null) => vo
     </div>
   );
 }
+const readRoute = () => location.hash.slice(1) || location.pathname.replace(/^\/+|\/+$/g, "");
 function Workspace({ user, exit }: { user: User; exit: () => void }) {
   const [feed] = useState(() => new Feed());
   const s = useStore(feed.data);
   const [dark, setDark] = useState(() => document.documentElement.dataset.theme === "dark");
-  const [route, navigate] = useState(location.hash);
+  const [route, navigate] = useState(readRoute);
   const [pop, setPop] = useState<Pop | null>(null);
   const [snack, setSnack] = useState<{ text: string; bad: boolean } | null>(null);
   const timer = useRef(0);
@@ -370,15 +379,17 @@ function Workspace({ user, exit }: { user: User; exit: () => void }) {
   useEffect(() => {
     feed.start();
     const onNav = () => {
-      navigate(location.hash);
+      navigate(readRoute());
       setPop(null);
     };
     window.addEventListener("hashchange", onNav);
+    window.addEventListener("popstate", onNav);
     window.addEventListener("strata-expired", exit);
     return () => {
       feed.stop();
       clearTimeout(timer.current);
       window.removeEventListener("hashchange", onNav);
+      window.removeEventListener("popstate", onNav);
       window.removeEventListener("strata-expired", exit);
     };
   }, [feed, exit]);
@@ -407,7 +418,7 @@ function Workspace({ user, exit }: { user: User; exit: () => void }) {
     localStorage.setItem("strata-theme", key);
     setDark(!dark);
   }, [dark]);
-  const [root, arg = ""] = route.slice(1).split("/");
+  const [root, arg = ""] = route.split("/");
   const page = nav.some((n) => n.key === root) || root === "trip" || root === "plan" ? root : "overview";
   const value = useMemo(
     () => ({
@@ -438,7 +449,7 @@ function Workspace({ user, exit }: { user: User; exit: () => void }) {
     return (
       <div className="boot">
         <Brand />
-        <Loading label="Connecting to the local server…" />
+        {demo ? <Warning msg="The browser demo could not load its workspace." /> : <Loading label="Connecting to the server…" />}
         <Button onClick={() => location.reload()}>Retry</Button>
       </div>
     );

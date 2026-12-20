@@ -43,7 +43,7 @@ Reply Api::handle(const string &method, const string &path, const Json &j, const
         string key;
         Reply r(auth_.login(j, path == "setup", key));
         auth_.logout(token);
-        r.cookie = "strata=" + key + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800";
+        r.session = std::move(key);
         return r;
     }
     auto user = auth_.current(token);
@@ -52,7 +52,7 @@ Reply Api::handle(const string &method, const string &path, const Json &j, const
     if (post && path == "logout") {
         auth_.logout(token);
         Reply r(Json{{"ok", true}});
-        r.cookie = "strata=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0";
+        r.session = "";
         r.changed = true;
         return r;
     }

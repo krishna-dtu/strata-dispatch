@@ -2,9 +2,9 @@
 
 **Intelligent Waste Management & Route Optimization System**
 
-**Version 2.0** pairs a C++17 server with an offline React and TypeScript workspace. Queue a collection, compare road distances and follow a vehicle on the same map. A second signed-in window can see the truck move and the pickups arrive without reloading. North Campus, its traffic and all sensor values are simulated.
+**Version 2.0** runs the same React and TypeScript dashboard as a browser demo or with the C++17 server. Queue a collection, compare road distances and follow a vehicle on the same map. In full-stack mode, two signed-in windows share updates over WebSockets. North Campus, its traffic and all sensor values are simulated.
 
-**First visit** · Choose **Plan collection** to try the seven-stop demo. Press **?** for the Quick guide or **Ctrl+K** to find a bin, vehicle, trip or page. On a phone, use **More** for the full menu. Select **Live** to inspect the latest activity and connection status.
+**First visit** · Choose **Plan collection** to try the seven-stop demo. Press **?** for the Quick guide or **Ctrl+K** to find a bin, vehicle, trip or page. On a phone, use **More** for the full menu. Select **Demo** or **Live** to inspect workspace activity.
 
 ![Strata overview with the simulated campus, collection queue and priority levels](docs/overview.png)
 
@@ -17,6 +17,66 @@
 | Validation | 525 C++ assertions, 10 integration scenarios, two browser sessions and 4 responsive layout checks per section |
 
 The software measures execution time. The distances come from the graph. Fill, collections, waste composition and potential recovery are simulated. The figures make no claim about real-world fuel, emissions or financial savings.
+
+## Netlify browser demo
+
+1. Connect the Git repository to the existing Netlify site. Select the branch containing `netlify.toml`. Leave **Package directory** unset.
+2. Use the root configuration below. Remove any old forced catch-all redirect from the site's deployed redirect rules.
+
+   | Setting | Value |
+   | --- | --- |
+   | Base directory | Repository root (`.`) |
+   | Build command | `npm --prefix frontend ci && npm --prefix frontend run build -- --netlify` |
+   | Publish directory | `dist` |
+   | Node.js | `24` |
+   | SPA rewrite | `/*` → `/index.html` with status `200` and existing files taking precedence |
+
+3. Leave all `STRATA_*` frontend variables unset, or set `STRATA_MODE=demo`. Deploy, then open `https://stratadispatcher.netlify.app/` and refresh `https://stratadispatcher.netlify.app/collections/fleet`.
+
+The demo opens without an account. The **Demo mode** banner identifies browser-generated readings, vehicles and collections. Route planning uses shortest road paths, nearest neighbour and 2-opt. Dispatch, cancellation, ordered pickups, bin and fleet editing, IoT scenarios, charts and CSV exports work in the browser. Changes persist in the same browser profile and origin. Browser storage and activity are local, and clearing site data restores the sample campus. The simulation advances with an open tab. Account and permission management are available in full-stack mode.
+
+## Full-stack deployment
+
+Build and run on a machine you control. Docker stores SQLite and its journal in a named volume. Crow listens on port 8080 inside the container and the example exposes it on the host loopback interface for a reverse proxy.
+
+```sh
+docker build -t strata-dispatch .
+docker volume create strata-data
+docker run -d --name strata --restart unless-stopped \
+  -p 127.0.0.1:8080:8080 -v strata-data:/data \
+  -e STRATA_PUBLIC_URL=https://api.example.org \
+  -e STRATA_ALLOWED_ORIGINS=https://stratadispatcher.netlify.app \
+  strata-dispatch
+curl --fail http://127.0.0.1:8080/health
+```
+
+Replace `api.example.org` with your backend hostname and point its DNS at the proxy. Terminate TLS at the proxy and preserve the public `Host`, WebSocket upgrades and the `Sec-WebSocket-Protocol` request and response headers. The proxy must keep idle connections open for longer than the 10-second heartbeat. The following Caddyfile runs on the Docker host. [Caddy reverse proxy documentation](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)
+
+```caddyfile
+api.example.org {
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+Visit `https://api.example.org` to serve both the dashboard and API from Crow. Read the initial setup URL with `docker logs strata`. Open it privately to create the first administrator. Omit `STRATA_ALLOWED_ORIGINS` for a same-origin deployment. For local container use, also omit `STRATA_PUBLIC_URL` and use `http://127.0.0.1:8080`.
+
+To serve the dashboard from Netlify with the same backend, set the following Netlify build environment variables and redeploy. The setup code can also be entered on the Netlify setup form.
+
+| Frontend build variable | Value |
+| --- | --- |
+| `STRATA_MODE` | `fullstack` or `demo`. A Netlify build with a configured endpoint selects full-stack automatically. A native frontend build defaults to full-stack. |
+| `STRATA_API_URL` | Public HTTPS Crow origin, e.g. `https://api.example.org`. Required for full-stack Netlify builds. |
+| `STRATA_WS_URL` | Optional full WSS URL, e.g. `wss://api.example.org/live`. Defaults to `/live` on the API origin. Both endpoints must reach the same Crow process. |
+
+| Server environment variable | Value |
+| --- | --- |
+| `PORT` | Listener port. Defaults to `8080`. Match the container port mapping if changed. |
+| `STRATA_BIND` | Binds to `127.0.0.1` natively and `0.0.0.0` in the container. |
+| `STRATA_DB_PATH` | SQLite file. Defaults to `data/strata.db` natively and `/data/strata.db` in the container. A bind mount must be writable by container UID 10001. |
+| `STRATA_PUBLIC_URL` | Exact HTTPS origin for the backend, with no trailing slash. Required when allowing frontend origins. |
+| `STRATA_ALLOWED_ORIGINS` | Exact HTTPS frontend origins, comma-separated with no spaces or trailing slashes. Include each deploy preview origin that needs access. |
+
+Netlify hosts the static files. Full-stack mode requires a reachable Crow instance and keeps using it during outages, with WebSocket reconnection and HTTP snapshot fallback. The server uses an HttpOnly session cookie for same-origin dashboards and sets `Secure` when a public HTTPS origin is configured. Split deployments use tab-scoped bearer sessions over HTTPS and a WebSocket authentication subprotocol over WSS, so they can work with third-party cookies disabled. Keep authorization and WebSocket protocol headers out of reverse proxy logs. Run one Crow process per database and back up the entire database volume with the process stopped. Sessions expire at logout, revocation, after eight hours or when the server restarts.
 
 ## Windows 11 x64
 
@@ -69,7 +129,7 @@ npm.cmd run build
 Set-Location ..
 ```
 
-Use `npm` on Unix. The build first checks strict TypeScript, then bundles the JS and copies the CSS. Restart Strata after a rebuild because the server reads assets once on startup. There is one HTTP origin and one application process.
+Use `npm` on Unix. The build first checks strict TypeScript, then bundles the JS and copies the CSS. Restart Strata after a rebuild because the server reads assets once on startup. Use `npm --prefix frontend run build -- --netlify` from the repository root to generate the static deployment in `dist/`.
 
 ### Storage and reproducibility
 
@@ -307,7 +367,7 @@ On this seeded 14-day window, recent growth tracked fill better than the longer 
 
 ## API reference
 
-All paths below are relative to `/api`. Authenticate with the session cookie. For POST, PUT and DELETE send `Content-Type: application/json` and `X-Strata: 1`, using `{}` for an empty body. The server accepts localhost or 127.0.0.1 on the configured port and rejects a mismatched browser origin. Use one host consistently. A successful creation of an asset, user or trip returns 201, other normal responses return 200. API errors contain an `error` string. Typical codes include 400 malformed input, 401 unauthenticated, 403 denied, 404 missing, 409 conflict, 413 oversized, 415 media type, 422 validation and 429 login throttling.
+All paths below are relative to `/api`. Authenticate with the session cookie on the same origin. For a split deployment, send `X-Strata-Session: bearer` during setup or login and use `Authorization: Bearer <token>` on subsequent requests. For POST, PUT and DELETE send `Content-Type: application/json` and `X-Strata: 1`, using `{}` for an empty body. The server validates the request host and browser origin. A successful creation of an asset, user or trip returns 201, and other normal API responses return 200. API errors contain an `error` string. Typical codes include 400 malformed input, 401 unauthenticated, 403 denied, 404 missing, 409 conflict, 413 oversized, 415 media type, 422 validation and 429 login throttling.
 
 | Route | Request or response | Minimum role |
 | --- | --- | --- |
@@ -350,7 +410,7 @@ console.table([preview.baseline, preview.optimized])
 
 ### WebSocket protocol
 
-The read-only stream is `ws://127.0.0.1:8080/live?stream=2`. It checks the origin and session at upgrade. Revocation closes a connected peer. Every message has `event`, `revision` and `positions`. There is no account list, audit trail or session token in the stream.
+The read-only stream is `ws://127.0.0.1:8080/live?stream=2` locally and `wss://<backend>/live?stream=2` behind a TLS proxy. It checks the origin and session at upgrade. The split frontend offers `strata.v2` and `session.<token>` as subprotocols. Crow selects `strata.v2`. Revocation closes a connected peer. Stream frames contain `event`, `revision` and `positions`.
 
 | Event | Meaning |
 | --- | --- |
@@ -377,13 +437,15 @@ For optional browser regression tests, use Node.js and Playwright in the extract
 npm.cmd install --no-save --package-lock=false playwright@1.62.1
 npx.cmd playwright install chromium
 node .\tests\browser.cjs .\build\strata.exe
+npm.cmd --prefix frontend run build -- --netlify
+node .\tests\demo-browser.cjs
 ```
 
 Alternatively, set `STRATA_CHROMIUM` to an installed Chromium executable. The browser test uses temporary in-memory databases. It exercises setup, live updates across two sessions, form conflict handling, route comparison, pickups, vehicle and bin management, offline recovery, WebSocket fallback, sensor simulation, export, account permissions and responsive layouts.
 
-**Security scope.** Passwords use [Monocypher Argon2id](https://monocypher.org/manual/argon2) with 32 MiB, three passes, one lane and a per-user salt. Session identifiers use 32 OS-random bytes. The app rate-limits unsuccessful credential checks, invalidates sessions on account changes, limits JSON size and depth, and serves an explicit asset list. The database is a local unencrypted file. Protect its directory and backups. The service uses loopback HTTP, without TLS, for a trusted single-machine deployment. Do not expose it through a public tunnel. See [OWASP password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html).
+**Security scope.** Password hashing uses Argon2id with 32 MiB, three passes, one lane and a per-user salt. Session identifiers use 32 OS-random bytes. The app rate-limits unsuccessful credential checks, invalidates sessions on account changes, limits JSON size and depth, and serves an explicit asset list. The database is a local unencrypted file. Protect its directory and backups. Use loopback HTTP on a single machine and put public Crow deployments behind the TLS proxy described above. [Monocypher Argon2id](https://monocypher.org/manual/argon2) · [OWASP password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)
 
-**Verification scope.** The application and tests ran on Linux. The Windows x64 target cross-compiled with MinGW-w64. Both PowerShell scripts passed PowerShell 7.4.19 syntax parsing. Native Windows 11 execution and macOS runtime behavior remain unverified. The C++ address and undefined-behavior sanitizer run passed with leak detection disabled for this run. SQL storage and third-party C libraries were built without instrumentation. The single serialized database connection and in-memory CSV generation target campus-scale datasets. Plan one truck at a time. There is no optimization over the entire fleet, GPS tracking or physical telemetry.
+**Scope.** The single serialized database connection and in-memory CSV generation target campus-scale datasets. Route planning handles one vehicle at a time. Sensor readings and vehicle positions are simulated. Browser demo history retains up to 720 readings per bin, 1,000 pickups and 100 audit entries.
 
 **License.** New application code is provided under the [MIT license](LICENSE). Third-party components retain their licenses in [third_party](third_party/README.md).
 

@@ -2,7 +2,7 @@ import { fmt, stamp, scenarios, type Snapshot } from "./model";
 export type Activity = { time: string; title: string; link: string; detail: string; revision: number };
 
 // Summarize one atomic commit. Motion frames are intentionally kept out of the event log.
-export function activity(last: Snapshot | null, next: Snapshot, resync = false): Activity {
+export function activity(last: Snapshot | null, next: Snapshot, resync = false, demo = false): Activity {
   const time = new Date().toLocaleTimeString(undefined, {
     hour: "2-digit",
     minute: "2-digit",
@@ -18,7 +18,7 @@ export function activity(last: Snapshot | null, next: Snapshot, resync = false):
   });
   if (!last || resync)
     return record(
-      last ? "Workspace resynced" : "Connected to North Campus",
+      demo ? "Browser demo opened" : last ? "Workspace resynced" : "Connected to North Campus",
       stamp(lab.hour) + " · " + next.bins.length + " bins",
       "overview",
     );
