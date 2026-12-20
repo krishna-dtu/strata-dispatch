@@ -1,0 +1,13 @@
+/build*/
+/data/
+*.db*
+*.sqlite*
+*.exe
+*.obj
+*.o
+*.log
+.DS_Store
+.vs/
+__pycache__/
+node_modules/
+.ruff_cache/

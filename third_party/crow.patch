@@ -1,0 +1,55 @@
+--- a/crow/app.h
++++ b/crow/app.h
+@@ -619,7 +619,9 @@
+ 
+         void close_websockets()
+         {
+-            for (auto websocket : websockets_)
++            std::vector<std::shared_ptr<websocket::connection>> snapshot;
++            { std::lock_guard<std::mutex> guard(ws_mutex_); snapshot = websockets_; }
++            for (auto websocket : snapshot)
+             {
+                 CROW_LOG_INFO << "Quitting Websocket: " << websocket;
+                 websocket->close("Websocket Closed");
+@@ -629,11 +631,13 @@
+ 
+         void add_websocket(std::shared_ptr<websocket::connection> conn)
+         {
++            std::lock_guard<std::mutex> guard(ws_mutex_);
+             websockets_.push_back(conn);
+         }
+ 
+         void remove_websocket(std::shared_ptr<websocket::connection> conn)
+         {
++            std::lock_guard<std::mutex> guard(ws_mutex_);
+             websockets_.erase(std::remove(websockets_.begin(), websockets_.end(), conn), websockets_.end());
+         }
+ 
+@@ -846,6 +850,7 @@
+         bool server_started_{false};
+         std::condition_variable cv_started_;
+         std::mutex start_mutex_;
++        std::mutex ws_mutex_;
+         std::vector<std::shared_ptr<websocket::connection>> websockets_;
+     };
+ 
+--- a/crow/parser.h
++++ b/crow/parser.h
+@@ -88,6 +88,7 @@
+         static int on_body(http_parser* self_, const char* at, size_t length)
+         {
+             HTTPParser* self = static_cast<HTTPParser*>(self_);
++            if (length > 65536 - self->req.body.size()) return -1;
+             self->req.body.insert(self->req.body.end(), at, at + length);
+             return 0;
+         }
+--- a/crow/http_response.h
++++ b/crow/http_response.h
+@@ -374,6 +374,7 @@
+               {status::UNSUPPORTED_MEDIA_TYPE, "HTTP/1.1 415 Unsupported Media Type\r\n"},
+               {status::RANGE_NOT_SATISFIABLE, "HTTP/1.1 416 Range Not Satisfiable\r\n"},
+               {status::EXPECTATION_FAILED, "HTTP/1.1 417 Expectation Failed\r\n"},
++              {422, "HTTP/1.1 422 Unprocessable Content\r\n"},
+               {status::PRECONDITION_REQUIRED, "HTTP/1.1 428 Precondition Required\r\n"},
+               {status::TOO_MANY_REQUESTS, "HTTP/1.1 429 Too Many Requests\r\n"},
+               {status::UNAVAILABLE_FOR_LEGAL_REASONS, "HTTP/1.1 451 Unavailable For Legal Reasons\r\n"},

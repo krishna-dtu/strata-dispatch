@@ -1,0 +1,68 @@
+Strata Dispatch 2.0  |  Verification record
+
+Linux x86-64, GCC 14.2, CMake 3.31.10, Ninja, Release
+Python 3.12.16, Node 24.24.0, Playwright 1.62.1, Chromium 143.0.7499.0
+All vehicles, readings, distances and collection records use the synthetic campus.
+
+Clean native build
+525 assertions passed, including 100 generated manifests
+    Start 1: unit
+1/3 Test #1: unit .............................   Passed    0.01 sec
+    Start 2: benchmark
+2/3 Test #2: benchmark ........................   Passed    0.08 sec
+    Start 3: integration
+3/3 Test #3: integration ......................   Passed    6.34 sec
+
+100% tests passed, 0 tests failed out of 3
+
+Total Test time (real) =   6.43 sec
+
+HTTP, WebSocket, concurrency, security and restart scenarios
+test_auth_policy (__main__.Integration.test_auth_policy) ... ok
+test_concurrent_updates (__main__.Integration.test_concurrent_updates) ... ok
+test_duplicate_dispatch (__main__.Integration.test_duplicate_dispatch) ... ok
+test_limited_vehicle_cancellation (__main__.Integration.test_limited_vehicle_cancellation) ... ok
+test_live_replication_and_tracking (__main__.Integration.test_live_replication_and_tracking) ... ok
+test_rate_limit (__main__.Integration.test_rate_limit) ... ok
+test_trip_and_restart (__main__.Integration.test_trip_and_restart) ... ok
+test_upgrade_from_original_strata_schema (__main__.Integration.test_upgrade_from_original_strata_schema) ... ok
+test_validation_exports_and_assets (__main__.Integration.test_validation_exports_and_assets) ... ok
+test_websocket_and_timer (__main__.Integration.test_websocket_and_timer) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 5.846s
+
+OK
+
+TypeScript and browser verification
+Frontend rebuild matches the shipped files byte for byte.
+PASS setup, second login, quick guide, alerts, map filters, history, keyboard search
+PASS two sessions, ordered route, truck motion, vehicle following, 7 pickups, zero HTTP snapshot fetches
+PASS draft preservation, stale update rejection, offline recovery, preserved search
+PASS bin and fleet create, edit, archive
+PASS timed sensor simulation, analytics, CSV, theme persistence
+PASS viewer permissions and immediate session revocation
+PASS fallback snapshot while WebSockets are unavailable
+PASS 7 sections at 4 viewport sizes, no uncaught errors or external asset requests
+PASS mobile empty workspace, escaped name, first vehicle, cancellation, password rotation
+
+GCC Debug, C++ ASan and UBSan, leak detection disabled, C libraries uninstrumented
+    Start 1: unit
+1/3 Test #1: unit .............................   Passed    0.06 sec
+    Start 2: benchmark
+2/3 Test #2: benchmark ........................   Passed    1.82 sec
+    Start 3: integration
+3/3 Test #3: integration ......................   Passed   33.41 sec
+
+100% tests passed, 0 tests failed out of 3
+
+Total Test time (real) =  35.30 sec
+
+Windows x64 cross-compile from Linux with MinGW-w64
+windows/strata.exe:    PE32+ executable for MS Windows 5.02 (console), x86-64, 18 sections
+windows/benchmark.exe: PE32+ executable for MS Windows 5.02 (console), x86-64, 18 sections
+windows/unit.exe:      PE32+ executable for MS Windows 5.02 (console), x86-64, 18 sections
+Parsed Strata/Setup.ps1 successfully on PowerShell 7.4.19
+Parsed Strata/Run.ps1 successfully on PowerShell 7.4.19
+No native execution on Windows 11 or macOS. The WinGet installer and Start.cmd require a Windows machine.
+See benchmark.json for the measured release routing results and walk-forward forecast errors.

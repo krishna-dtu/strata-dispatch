@@ -1,0 +1,47 @@
+{
+  "baseline": {
+    "distance_m": 5600.7,
+    "mean_us": 0.7091571999999553,
+    "median_us": 0.681,
+    "order": [
+      2,
+      4,
+      5,
+      7,
+      10,
+      12,
+      14
+    ],
+    "p95_us": 0.711
+  },
+  "dataset": "synthetic 14-day campus, 80% threshold, vehicle 1",
+  "linear_regression": {
+    "mae": 2.32,
+    "n": 5118,
+    "rmse": 2.99
+  },
+  "load_l": 1296.0,
+  "moving_average": {
+    "mae": 1.04,
+    "n": 5118,
+    "rmse": 1.36
+  },
+  "optimized": {
+    "distance_m": 3890.88,
+    "mean_us": 0.7897343999999641,
+    "median_us": 0.762,
+    "order": [
+      10,
+      12,
+      4,
+      7,
+      14,
+      2,
+      5
+    ],
+    "p95_us": 0.801
+  },
+  "runs": 10000,
+  "savings_pct": 30.53,
+  "warmup": 200
+}
